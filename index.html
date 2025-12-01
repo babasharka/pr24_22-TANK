@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Game</title>
+<style>
+  canvas {
+    border: 1px solid black;
+  }
+  #gameOver {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0, 0, 0, 0.8);
+    color: white;
+    padding: 20px;
+    border-radius: 10px;
+    text-align: center;
+    display: none;
+  }
+  button {
+    margin: 10px;
+    padding: 10px 20px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="1200" height="800"></canvas>
+<div id="gameOver">
+  <h2 id="gameMessage">Game Over</h2>
+  <p>Хотите перезапустить игру?</p>
+  <button onclick="restartGame()">Да</button>
+  <button onclick="closeGame()">Нет</button>
+</div>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const gameOverDiv = document.getElementById('gameOver');
+const gameMessage = document.getElementById('gameMessage');
+
+const backgroundImage = new Image();
+backgroundImage.src = 'pole.png';
+
+let x = 600;
+let y = 700;
+const speed = 5;
+let mx = 0;
+let my = 0;
+
+const tankImage = new Image();
+tankImage.src = 'танк.png';
+
+const bulletImage = new Image();
+bulletImage.src = 'bullet.png';
+
+const explosionImage = new Image();
+explosionImage.src = 'colision.png';
+
+const enemyTankImage = new Image();
+enemyTankImage.src = 'Без имени.png';
+
+const barrelImage = new Image();
+barrelImage.src = 'barrel.png';
+
+const barrels = [
+  { x: 200, y: 300, width: 80, height: 80, hit: false },
+  { x: 800, y: 350, width: 80, height: 80, hit: false },
+  { x: 400, y: 500, width: 80, height: 80, hit: false },
+  { x: 900, y: 600, width: 80, height: 80, hit: false },
+  { x: 300, y: 200, width: 80, height: 80, hit: false }
+];
+
+const tank = {
+  width: 60,
+  height: 60,
+  alive: true,
+};
+
+const bullets = [];
+const enemyBullets = [];
+let explosions = [];
+
+const enemyTanks = [
+  {
+    x: 100,
+    y: 100,
+    width: 50,
+    height: 50,
+    lives: 3,
+    alive: true,
+    speed: 2,
+    lastShot: 0,
+    shotCooldown: 1500,
+    movePattern: 'chase',
+    patrolPoints: []
+  },
+  {
+    x: 1000,
+    y: 100,
+    width: 50,
+    height: 50,
+    lives: 3,
+    alive: true,
+    speed: 1.5,
+    lastShot: 0,
+    shotCooldown: 2000,
+    movePattern: 'patrol',
+    patrolPoints: [
+      { x: 1000, y: 100 },
+      { x: 1000, y: 400 },
+      { x: 800, y: 400 },
+      { x: 800, y: 100 }
+    ],
+    currentPatrolPoint: 0
+  },
+  {
+    x: 300,
+    y: 600,
+    width: 50,
+    height: 50,
+    lives: 3,
+    alive: true,
+    speed: 1.8,
+    lastShot: 0,
+    shotCooldown: 1800,
+    movePattern: 'patrol',
+    patrolPoints: [
+      { x: 300, y: 600 },
+      { x: 300, y: 300 },
+      { x: 600, y: 300 },
+      { x: 600, y: 600 }
+    ],
+    currentPatrolPoint: 0
+  }
+];
+
+function triggerExplosion(ex, ey) {
+  explosions.push({
+    x: ex,
+    y: ey,
+    size: 50,
+    duration: 30
+  });
+}
+
+function explodePlayer() {
+  triggerExplosion(x, y);
+  tank.alive = false;
+  checkGameOver();
+}
+
+function explodePlayerAndRestart() {
+  triggerExplosion(x, y);
+  tank.alive = false;
+  checkGameOver();
+}
+
+function showGameOver(message) {
+  gameMessage.textContent = message;
+  gameOverDiv.style.display = 'block';
+}
+
+function closeGame() {
+  gameOverDiv.style.display = 'none';
+}
+
+function restartGame() {
+  x = 600;
+  y = 700;
+  tank.alive = true;
+  
+  enemyTanks.forEach((tank, index) => {
+    tank.lives = 3;
+    tank.alive = true;
+    tank.lastShot = 0;
+    if (index === 0) {
+      tank.x = 100;
+      tank.y = 100;
+    } else if (index === 1) {
+      tank.x = 1000;
+      tank.y = 100;
+      tank.currentPatrolPoint = 0;
+    } else if (index === 2) {
+      tank.x = 300;
+      tank.y = 600;
+      tank.currentPatrolPoint = 0;
+    }
+  });
+  
+  barrels.forEach(barrel => {
+    barrel.hit = false;
+  });
+  
+  bullets.length = 0;
+  enemyBullets.length = 0;
+  explosions.length = 0;
+  gameOverDiv.style.display = 'none';
+}
+
+function checkGameOver() {
+  const allEnemiesDead = enemyTanks.every(tank => !tank.alive);
+  
+  if (!tank.alive) {
+    setTimeout(() => {
+      showGameOver("Игра окончена! Вы проиграли.");
+    }, 500);
+  } else if (allEnemiesDead) {
+    setTimeout(() => {
+      showGameOver("Поздравляем! Вы победили!");
+    }, 500);
+  }
+}
+
+function rectsOverlap(a, b) {
+  return (
+    a.x < b.x + (b.width || 0) &&
+    a.x + (a.width || 0) > b.x &&
+    a.y < b.y + (b.height || 0) &&
+    a.y + (a.height || 0) > b.y
+  );
+}
+
+function keyDownHandler(event) {
+  if (!tank.alive) return;
+  
+  if (event.key === 'd') {
+    mx = speed;
+  } else if (event.key === 'a') {
+    mx = -speed;
+  } else if (event.key === 'w') {
+    my = -speed;
+  } else if (event.key === 's') {
+    my = speed;
+  }
+}
+
+function keyUpHandler(event) {
+  if (event.key === 'd' || event.key === 'a') {
+    mx = 0;
+  } else if (event.key === 'w' || event.key === 's') {
+    my = 0;
+  }
+}
+
+document.addEventListener('keydown', keyDownHandler);
+document.addEventListener('keyup', keyUpHandler);
+
+document.addEventListener('click', (event) => {
+  if (!tank.alive) return;
+  const rect = canvas.getBoundingClientRect();
+  const targetX = event.clientX - rect.left;
+  const targetY = event.clientY - rect.top;
+  shootBullet(targetX, targetY);
+});
+
+function shootBullet(targetX, targetY) {
+  const startX = x + tank.width/2;
+  const startY = y + tank.height/2;
+  const angle = Math.atan2(targetY - startY, targetX - startX);
+  bullets.push({
+    x: startX,
+    y: startY,
+    width: 10,
+    height: 10,
+    speed: 5,
+    dx: Math.cos(angle) * 5,
+    dy: Math.sin(angle) * 5
+  });
+}
+
+function enemyShoot(enemy) {
+  const currentTime = Date.now();
+  if (currentTime - enemy.lastShot > enemy.shotCooldown) {
+    const startX = enemy.x + enemy.width/2;
+    const startY = enemy.y + enemy.height/2;
+    const angle = Math.atan2((y + tank.height/2) - startY, (x + tank.width/2) - startX);
+    
+    enemyBullets.push({
+      x: startX,
+      y: startY,
+      width: 8,
+      height: 8,
+      speed: 4,
+      dx: Math.cos(angle) * 4,
+      dy: Math.sin(angle) * 4
+    });
+    
+    enemy.lastShot = currentTime;
+  }
+}
+
+function updateBullets() {
+  bullets.forEach((bullet, index) => {
+    bullet.x += bullet.dx;
+    bullet.y += bullet.dy;
+    if (
+      bullet.x + bullet.width < 0 || bullet.x > canvas.width ||
+      bullet.y + bullet.height < 0 || bullet.y > canvas.height
+    ) {
+      bullets.splice(index, 1);
+    }
+  });
+  
+  enemyBullets.forEach((bullet, index) => {
+    bullet.x += bullet.dx;
+    bullet.y += bullet.dy;
+    if (
+      bullet.x + bullet.width < 0 || bullet.x > canvas.width ||
+      bullet.y + bullet.height < 0 || bullet.y > canvas.height
+    ) {
+      enemyBullets.splice(index, 1);
+    }
+  });
+}
+
+function moveEnemies() {
+  enemyTanks.forEach(enemy => {
+    if (!enemy.alive) return;
+    
+    switch(enemy.movePattern) {
+      case 'chase':
+        const dx = (x + tank.width/2) - (enemy.x + enemy.width/2);
+        const dy = (y + tank.height/2) - (enemy.y + enemy.height/2);
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1) {
+          enemy.x += (dx / dist) * enemy.speed;
+          enemy.y += (dy / dist) * enemy.speed;
+        }
+        break;
+        
+      case 'patrol':
+        const target = enemy.patrolPoints[enemy.currentPatrolPoint];
+        const pdx = target.x - enemy.x;
+        const pdy = target.y - enemy.y;
+        const pdist = Math.hypot(pdx, pdy);
+        
+        if (pdist < 5) {
+          enemy.currentPatrolPoint = (enemy.currentPatrolPoint + 1) % enemy.patrolPoints.length;
+        } else {
+          enemy.x += (pdx / pdist) * enemy.speed;
+          enemy.y += (pdy / pdist) * enemy.speed;
+        }
+        break;
+    }
+    
+    if (tank.alive) {
+      enemyShoot(enemy);
+    }
+  });
+}
+
+function checkCollisions() {
+  if (!tank.alive) return;
+  
+  enemyTanks.forEach(enemy => {
+    if (enemy.alive && rectsOverlap(
+      {x, y, width: tank.width, height: tank.height},
+      {x: enemy.x, y: enemy.y, width: enemy.width, height: enemy.height}
+    )) {
+      explodePlayer();
+    }
+  });
+
+  bullets.forEach((bullet, index) => {
+    enemyTanks.forEach(enemy => {
+      if (enemy.alive && rectsOverlap(bullet, enemy)) {
+        enemy.lives -= 1;
+        bullets.splice(index, 1);
+        triggerExplosion(enemy.x, enemy.y);
+        if (enemy.lives <= 0) {
+          enemy.alive = false;
+          triggerExplosion(enemy.x, enemy.y);
+        }
+      }
+    });
+  });
+
+  enemyBullets.forEach((bullet, index) => {
+    if (tank.alive && rectsOverlap(bullet, {x, y, width: tank.width, height: tank.height})) {
+      explodePlayer();
+      enemyBullets.splice(index, 1);
+    }
+  });
+
+  bullets.forEach((bullet, bulletIndex) => {
+    barrels.forEach((barrel, barrelIndex) => {
+      if (!barrel.hit && rectsOverlap(bullet, barrel)) {
+        barrel.hit = true;
+        bullets.splice(bulletIndex, 1);
+        triggerExplosion(barrel.x, barrel.y);
+      }
+    });
+  });
+  
+  enemyBullets.forEach((bullet, bulletIndex) => {
+    barrels.forEach((barrel, barrelIndex) => {
+      if (!barrel.hit && rectsOverlap(bullet, barrel)) {
+        barrel.hit = true;
+        enemyBullets.splice(bulletIndex, 1);
+        triggerExplosion(barrel.x, barrel.y);
+      }
+    });
+  });
+
+  barrels.forEach(barrel => {
+    if (!barrel.hit && rectsOverlap({x, y, width: tank.width, height: tank.height}, barrel)) {
+      barrel.hit = true;
+      explodePlayerAndRestart();
+    }
+  });
+}
+
+function drawBackground() {
+  ctx.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
+}
+
+function update() {
+  if (tank.alive) {
+    x += mx;
+    y += my;
+  }
+
+  if (x < 0) x = 0;
+  if (y < 0) y = 0;
+  if (x + tank.width > canvas.width) x = canvas.width - tank.width;
+  if (y + tank.height > canvas.height) y = canvas.height - tank.height;
+
+  moveEnemies();
+  updateBullets();
+  checkCollisions();
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawBackground();
+
+  drawTank();
+  drawBullets();
+  drawEnemyBullets();
+  drawEnemyTanks();
+  drawBarrels();
+  drawExplosions();
+
+  requestAnimationFrame(update);
+}
+
+function drawTank() {
+  if (tank.alive) {
+    ctx.drawImage(tankImage, x, y, tank.width, tank.height);
+  }
+}
+
+function drawEnemyTanks() {
+  enemyTanks.forEach(enemy => {
+    if (enemy.alive) {
+      ctx.drawImage(enemyTankImage, enemy.x, enemy.y, enemy.width, enemy.height);
+      ctx.font = '12px Arial';
+      ctx.fillStyle = 'red';
+      ctx.fillText(`Lives: ${enemy.lives}`, enemy.x, enemy.y - 5);
+    }
+  });
+}
+
+function drawEnemyBullets() {
+  enemyBullets.forEach(bullet => {
+    ctx.fillStyle = 'red';
+    ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+  });
+}
+
+function drawBarrels() {
+  barrels.forEach(barrel => {
+    if (!barrel.hit) {
+      ctx.drawImage(barrelImage, barrel.x, barrel.y, barrel.width, barrel.height);
+    }
+  });
+}
+
+function drawBullets() {
+  bullets.forEach(bullet => {
+    ctx.drawImage(bulletImage, bullet.x, bullet.y, bullet.width, bullet.height);
+  });
+}
+
+function drawExplosions() {
+  for (let i = explosions.length - 1; i >= 0; i--) {
+    const e = explosions[i];
+    ctx.drawImage(explosionImage, e.x, e.y, e.size, e.size);
+    e.duration -= 1;
+    if (e.duration <= 0) {
+      explosions.splice(i, 1);
+    }
+  }
+}
+
+let imagesLoaded = 0;
+const totalImages = 6;
+
+function imageLoaded() {
+  imagesLoaded++;
+  if (imagesLoaded === totalImages) {
+    update();
+  }
+}
+
+tankImage.onload = imageLoaded;
+bulletImage.onload = imageLoaded;
+explosionImage.onload = imageLoaded;
+enemyTankImage.onload = imageLoaded;
+barrelImage.onload = imageLoaded;
+backgroundImage.onload = imageLoaded;
+
+setTimeout(() => {
+  if (imagesLoaded < totalImages) {
+    console.log("Some images failed to load, starting game anyway");
+    update();
+  }
+}, 3000);
+</script>
+</body>
+</html>
